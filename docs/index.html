@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ik9525uAshKdgId7rLv4ij0vZBM810UjprZbp7AwOhs='; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CjbJPL3Y/T5GLumysCSB2vuRxUD0MUiY5uydUaIGvm8='; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mi portafolio · Informe local</title>
 <style>
@@ -26,6 +26,21 @@ svg{display:block;width:100%;margin-top:14px;touch-action:pan-y}output{display:b
 #lista button{width:100%;margin:5px 0;font-size:14px}
 #ajustes button{margin-top:16px}#ojo{font-size:13px}
 [hidden]{display:none!important}
+
+nav{gap:3px;padding-inline:6px}nav button{font-size:clamp(11px,3.4vw,15px);padding-inline:2px}
+#leyenda button{background:none;border-bottom:1px solid #ffffff14;width:100%;font-size:13px;padding:4px;text-align:left;overflow-wrap:anywhere}
+#leyenda strong{white-space:nowrap}
+#monedas select{width:100%;padding:12px;border-radius:12px;background:#10192b;border:1px solid #465674;font:600 18px system-ui;color:var(--mint);margin:12px 0}
+.datos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px;margin-top:16px}
+.datos div{padding-top:10px;border-top:1px solid #ffffff20;overflow-wrap:anywhere}
+.datos b{display:block;font-variant-numeric:tabular-nums}
+#valorMoneda{font-size:30px;font-weight:700;overflow-wrap:anywhere}
+#conclusion{white-space:pre-line;overflow-wrap:anywhere}
+#metrica{margin-top:16px;gap:4px}#metrica button{font-size:13px}
+#extremos{margin-bottom:12px}
+#lotes .row{padding:10px 0;border-bottom:1px solid #ffffff20;flex-wrap:wrap;font-size:14px}
+#conclusionCaja{border-left:3px solid var(--mint)}
+#periodo{font-size:13px;color:var(--muted);margin-top:10px}
 </style></head><body>
 <form id="acceso">
 <small>INFORME LOCAL · CIFRADO</small><h1>Mi portafolio</h1>
@@ -48,12 +63,35 @@ svg{display:block;width:100%;margin-top:14px;touch-action:pan-y}output{display:b
 <output id="punto"></output>
 <div class="tabs" id="plazos"><button value="7">1S</button><button value="30">1M</button><button value="90">3M</button><button value="365">1A</button><button value="0">Todo</button></div>
 </article>
-<article><h2>Distribución</h2><div class="row"><div id="anillo"><b></b></div><div id="leyenda"></div></div></article>
+<article id="cifras"><h2>Balance acumulado</h2><div class="datos" id="totales"></div></article>
+<article><h2>Distribución</h2><small>Toca una moneda para ver su ficha.</small><div class="row"><div id="anillo"><b></b></div><div id="leyenda"></div></div></article>
 <article><h2>✧ Resumen del informe</h2><p id="texto"></p></article>
+</section>
+<section id="monedas" hidden>
+<article>
+<label for="selector">Moneda del informe seleccionado</label>
+<select id="selector"></select>
+<small>Valor de la posición</small><div id="valorMoneda"></div>
+<div id="variacion"></div><div id="ficha" class="datos"></div>
+</article>
+<article>
+<h2>Evolución por moneda</h2>
+<div id="metrica" class="tabs">
+<button value="valor">Valor</button><button value="precio">Precio</button><button value="porcentaje">Resultado %</button>
+</div>
+<svg id="serie" viewBox="0 0 340 164" role="img" aria-label="Histórico de la moneda"></svg>
+<output id="lectura"></output>
+<div id="rango" class="tabs"></div>
+<div id="periodo"></div>
+<div class="datos" id="extremos"></div>
+<small>Desliza sobre la curva para consultar registros. Las líneas unen las fechas disponibles.</small>
+</article>
+<article id="conclusionCaja"><h2>Conclusión del período</h2><p id="conclusion"></p></article>
+<article id="compras"><h2>Compras registradas</h2><div id="lotes"></div></article>
 </section>
 <section id="historial" hidden><article><h2>Historial</h2><p id="lista"></p></article></section>
 <section id="ajustes" hidden><article><h2>Privacidad</h2><p>Este archivo contiene las instantáneas guardadas hasta su emisión. Funciona sin conexión. Los cambios de valor pueden incluir aportes o cambios en los activos registrados.</p><button id="cerrar">Bloquear informe</button></article></section>
-<nav><button value="resumen">Resumen</button><button value="historial">Historial</button><button value="ajustes">Ajustes</button></nav>
+<nav><button value="resumen">Resumen</button><button value="monedas">Monedas</button><button value="historial">Historial</button><button value="ajustes">Ajustes</button></nav>
 </main>
 <script>
 'use strict';
@@ -84,8 +122,8 @@ $('#ojo').onclick=()=>{oculto=!oculto;pintar()};
 $('#cerrar').onclick=()=>{app.hidden=true;form.reset();location.reload()};
 window.addEventListener('pagehide',()=>{app.hidden=true;form.reset()});
 window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()});
-function curva(filas){
- const svg=$('svg'), vals=filas.map(r=>r.valor), min=Math.min(...vals), max=Math.max(...vals);
+function curva(filas,svg=$('#grafico'),salida=$('#punto'),formato=dinero){
+ const vals=filas.map(r=>r.valor), min=Math.min(...vals), max=Math.max(...vals);
  const inicio=tiempo(filas[0]), rango=tiempo(filas.at(-1))-inicio;
  const puntos=filas.map((r,i)=>[8+324*(rango?(tiempo(r)-inicio)/rango:(i+1)/filas.length),
    max===min?75:135-115*(r.valor-min)/(max-min)]);
@@ -93,10 +131,14 @@ function curva(filas){
  svg.innerHTML='<defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="#76f4ce" stop-opacity=".32"/><stop offset="1" stop-color="#76f4ce" stop-opacity="0"/></linearGradient></defs>'+
  '<path d="M8 20H332 M8 77H332 M8 135H332" stroke="#39455d" stroke-dasharray="4 5"/>'+
  '<polygon points="8,142 '+linea+' 332,142" fill="url(#f)"/><polyline points="'+linea+'" fill="none" stroke="#76f4ce" stroke-width="3" stroke-linejoin="round"/><circle r="5" fill="#76f4ce" stroke="#112636" stroke-width="2"/>';
+ const gradiente=svg.id+'Fondo';
+ svg.querySelector('linearGradient').id=gradiente;
+ svg.querySelector('polygon').setAttribute('fill','url(#'+gradiente+')');
+ if(filas.length===1) svg.querySelector('polygon').remove();
  function mostrar(i){
   const c=svg.querySelector('circle');
   c.setAttribute('cx',puntos[i][0]);c.setAttribute('cy',puntos[i][1]);
-  $('#punto').textContent=dia(filas[i])+' · '+dinero(vals[i]);
+  salida.textContent=dia(filas[i])+' · '+filas[i].fecha.slice(11,16)+' · '+formato(vals[i]);
  }
  mostrar(filas.length-1);
  svg.onpointerdown=svg.onpointermove=e=>{
@@ -122,18 +164,90 @@ function pintar(){
  r.activos.forEach(([nombre,valor],i)=>{
   const color=colores[i%colores.length], pct=total>0?valor*100/total:0;
   tramos.push(color+' '+inicio+'% '+(inicio+pct)+'%');inicio+=pct;
-  const fila=document.createElement('div'), cifra=document.createElement('strong');
+  const fila=document.createElement('button'), cifra=document.createElement('strong');
   fila.className='row';fila.style.color=color;fila.textContent=nombre;
+  fila.onclick=()=>{moneda=nombre;pintarMoneda();pagina('monedas')};
   cifra.textContent=oculto?'••':pct.toFixed(1).replace('.',',')+'%';fila.append(cifra);$('#leyenda').append(fila);
  });
  $('#anillo').style.background=oculto||total<=0?'#36445b':'conic-gradient('+tramos.join(',')+')';
  $('#anillo b').textContent=r.activos.length;
  $('#texto').textContent=oculto?'Resumen oculto':actual?datos.resumen:'Este registro conserva los valores históricos. El resumen corresponde al informe más reciente.';
+ const t=r.estadisticas||{};
+ $('#cifras').hidden=t.coste==null;
+ estadisticas('#totales',[['Invertido',dinero(t.coste??0)],['Valor',dinero(r.valor)],
+   ['Resultado',dinero(t.resultado??0)],['Resultado %',porcentaje(t.porcentaje??0)]]);
+ pintarMoneda();
  $('#lista').replaceChildren();
  todos.forEach((f,i)=>{
   const b=document.createElement('button');b.textContent=dia(f)+' · '+f.fecha.slice(11)+' · '+dinero(f.valor);
   b.onclick=()=>{indice=i;pintar();pagina('resumen')};$('#lista').prepend(b);
  });
+}
+let moneda, metrica='valor', dias=30;
+const numero=n=>oculto?'••••':n.toLocaleString('es-EC',{maximumFractionDigits:10});
+const precio=n=>oculto?'••••':'$'+numero(n);
+const porcentaje=n=>oculto?'••••':n.toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
+function estadisticas(selector,pares){
+ const cont=$(selector);cont.replaceChildren();
+ for(const [nombre,valor] of pares){
+  const bloque=document.createElement('div'),etiqueta=document.createElement('small'),cifra=document.createElement('b');
+  etiqueta.textContent=nombre;cifra.textContent=valor;
+  bloque.append(etiqueta,cifra);cont.append(bloque);
+ }
+}
+$('#selector').onchange=e=>{moneda=e.target.value;pintarMoneda()};
+for(const b of document.querySelectorAll('#plazos button')){
+ const boton=b.cloneNode(true);boton.onclick=()=>{dias=+b.value;pintarMoneda()};$('#rango').append(boton);
+}
+for(const b of document.querySelectorAll('#metrica button')) b.onclick=()=>{metrica=b.value;pintarMoneda()};
+function pintarMoneda(){
+ const r=datos.registros[indice], selector=$('#selector');
+ selector.replaceChildren(...r.activos.map(([nombre])=>new Option(nombre,nombre)));
+ if(!r.activos.some(a=>a[0]===moneda)) moneda=r.activos[0][0];
+ selector.value=moneda;
+ const [,valor,f={}]=r.activos.find(a=>a[0]===moneda);
+ $('#valorMoneda').textContent=dinero(valor);
+ $('#variacion').textContent=f.resultado==null?'Archivo anterior · Solo valores registrados':
+    dinero(f.resultado)+' acumulado'+(f.porcentaje==null?'':' · '+porcentaje(f.porcentaje));
+ $('#variacion').style.color=!oculto&&f.resultado<0?'#ff9cab':'var(--mint)';
+ const campos=[['Peso en cartera',r.valor?porcentaje(valor/r.valor*100):'—']];
+ for(const [k,titulo,fmt] of [['coste','Invertido',dinero],['precio','Precio registrado',precio],
+    ['promedio','Precio promedio',precio],['cantidad','Cantidad',numero]]){
+  if(f[k]!=null) campos.push([titulo,fmt(f[k])]);
+ }
+ estadisticas('#ficha',campos);
+ if(metrica!=='valor'&&f[metrica]==null) metrica='valor';
+ for(const b of document.querySelectorAll('#metrica button')){
+  b.hidden=b.value!=='valor'&&f[b.value]==null;
+  b.setAttribute('aria-pressed',b.value===metrica);
+ }
+ for(const b of document.querySelectorAll('#rango button')) b.setAttribute('aria-pressed',+b.value===dias);
+ const formato={valor:dinero,precio,porcentaje}[metrica];
+ const serie=[];
+ for(const registro of datos.registros.slice(0,indice+1)){
+  if(dias&&tiempo(r)-tiempo(registro)>dias*86400000)continue;
+  const activo=registro.activos.find(a=>a[0]===moneda);
+  if(!activo)continue;
+  const punto=metrica==='valor'?activo[1]:activo[2]?.[metrica];
+  if(Number.isFinite(punto)) serie.push({fecha:registro.fecha,valor:punto});
+ }
+ curva(serie,$('#serie'),$('#lectura'),formato);
+ const valores=serie.map(p=>p.valor);
+ $('#periodo').textContent=serie.length===1?'Solo hay una observación en este período':
+    dia(serie[0])+' – '+dia(serie.at(-1))+' · '+serie.length+' registros';
+ estadisticas('#extremos',[['Mínimo registrado',formato(Math.min(...valores))],['Máximo registrado',formato(Math.max(...valores))]]);
+ const concepto={valor:'El valor de la posición',precio:'El precio registrado',porcentaje:'El resultado acumulado'}[metrica];
+ let texto=serie.length===1?'Falta otra observación para comparar este período.':
+  concepto+' pasó de '+formato(valores[0])+' a '+formato(valores.at(-1))+'.';
+ if(metrica==='valor'&&serie.length>1) texto+=' Los cambios de cantidad también afectan al valor.';
+ if(f.comentario) texto+='\n\nResumen del PDF\n'+f.comentario;
+ $('#conclusion').textContent=oculto?'Conclusión oculta':texto;
+ $('#compras').hidden=!f.lotes?.length;$('#lotes').replaceChildren();
+ for(const [cantidad,costo] of f.lotes||[]){
+  const fila=document.createElement('div'),importe=document.createElement('b');
+  fila.className='row';fila.textContent=numero(cantidad)+' × '+precio(costo);
+  importe.textContent=dinero(cantidad*costo);fila.append(importe);$('#lotes').append(fila);
+ }
 }
 form.onsubmit=async e=>{
  e.preventDefault();
