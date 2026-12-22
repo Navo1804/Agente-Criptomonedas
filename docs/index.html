@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ik9525uAshKdgId7rLv4ij0vZBM810UjprZbp7AwOhs='; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi portafolio · Informe local</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:640px;padding:24px 16px 110px;background:#090f1d;color:#f6f8ff;font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;--mint:#76f4ce;--muted:#b1bdd5;color-scheme:dark}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,7vw,34px);letter-spacing:-1px}h2{font-size:19px;margin-bottom:10px}
+article,form{border:1px solid #29344a;border-radius:22px;background:linear-gradient(125deg,#192338,#10172a);padding:18px;margin:16px 0}
+small,label,output{color:var(--muted);font-size:14px}button,input{font:inherit;color:inherit;min-height:44px;border:0;border-radius:13px;padding:8px 12px;background:#25324a}
+button{cursor:pointer}button:focus-visible{outline:2px solid var(--mint)}
+[aria-pressed=true],form button{background:var(--mint);color:#09231e;font-weight:700}
+form{margin-top:6vh}input[type=file]{font-size:14px}form input,form button{display:block;width:100%;margin-top:14px}form label{display:block;margin-top:18px}
+.row,.tabs,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tabs button,nav button{flex:1;padding:6px;font-size:14px}
+nav{position:fixed;bottom:0;left:0;right:0;margin:auto;max-width:640px;background:#101729;border-top:1px solid #263149;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+nav button{background:transparent;color:var(--muted)}
+#balance{font-size:clamp(26px,8vw,40px);font-weight:700;letter-spacing:-1px;overflow-wrap:anywhere}
+#delta,#alerta,#mensaje{font-size:14px;color:#ffd27d}
+svg{display:block;width:100%;margin-top:14px;touch-action:pan-y}output{display:block;min-height:25px;text-align:center;margin-bottom:10px}
+#anillo{flex:none;width:38%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+#anillo b{background:#141e32;border-radius:50%;width:70%;aspect-ratio:1;display:grid;place-items:center;font-size:24px}
+#leyenda{flex:1;min-width:0;font-size:13px}#leyenda div{padding:4px 0;overflow-wrap:anywhere}
+#texto{white-space:pre-line;overflow-wrap:anywhere;color:#d5def1}
+#lista button{width:100%;margin:5px 0;font-size:14px}
+#ajustes button{margin-top:16px}#ojo{font-size:13px}
+[hidden]{display:none!important}
+</style></head><body>
+<form id="acceso">
+<small>INFORME LOCAL · CIFRADO</small><h1>Mi portafolio</h1>
+<p>Guarda el adjunto de Telegram en Archivos y selecciónalo aquí.</p>
+<label for="archivo">1 · Informe cifrado (.enc o .html anterior)</label>
+<input type="file" id="archivo" required>
+<label for="clave">2 · Contraseña del PDF</label>
+<input type="password" id="clave" required autocomplete="off" autocapitalize="none" spellcheck="false">
+<button disabled>Abrir informe</button>
+<p role="status" id="mensaje">Abre el visor en Safari con HTTPS y JavaScript habilitado.</p>
+<small>El archivo y la contraseña se procesan en este dispositivo. El visor no los envía al servidor.</small>
+</form>
+<main hidden>
+<header class="row"><h1>Mi portafolio</h1><button id="ojo">Ocultar</button></header>
+<small id="fecha"></small>
+<section id="resumen">
+<p id="alerta"></p>
+<article><small>Valor total</small><div id="balance"></div><div id="delta"></div>
+<svg id="grafico" viewBox="0 0 340 164" role="img" aria-label="Evolución del valor registrado"></svg>
+<output id="punto"></output>
+<div class="tabs" id="plazos"><button value="7">1S</button><button value="30">1M</button><button value="90">3M</button><button value="365">1A</button><button value="0">Todo</button></div>
+</article>
+<article><h2>Distribución</h2><div class="row"><div id="anillo"><b></b></div><div id="leyenda"></div></div></article>
+<article><h2>✧ Resumen del informe</h2><p id="texto"></p></article>
+</section>
+<section id="historial" hidden><article><h2>Historial</h2><p id="lista"></p></article></section>
+<section id="ajustes" hidden><article><h2>Privacidad</h2><p>Este archivo contiene las instantáneas guardadas hasta su emisión. Funciona sin conexión. Los cambios de valor pueden incluir aportes o cambios en los activos registrados.</p><button id="cerrar">Bloquear informe</button></article></section>
+<nav><button value="resumen">Resumen</button><button value="historial">Historial</button><button value="ajustes">Ajustes</button></nav>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), form=$('form'), app=$('main');
+async function leerInforme(archivo){
+ if(!archivo || archivo.size>16*1024*1024) throw new Error('archivo');
+ const bytes=new Uint8Array(await archivo.arrayBuffer());
+ const texto=new TextDecoder();
+ if(texto.decode(bytes.slice(0,6))==='PORT01' && bytes.length>50) return bytes.slice(6);
+ // Compatibilidad con el informe anterior. Solo leemos el bloque cifrado como texto.
+ const bloque=texto.decode(bytes).match(/const paquete='([A-Za-z0-9+/=]+)'/);
+ if(!bloque) throw new Error('archivo');
+ return Uint8Array.from(atob(bloque[1]),c=>c.charCodeAt(0));
+}
+const colores=['#76f4ce','#c3a3ff','#ffcd72','#76baff','#ff96b4','#89ddff','#e99aff','#d7ee83','#ff986f'];
+let datos, indice, oculto=false, plazo=30;
+const dinero=n=>oculto?'••••':n.toLocaleString('es-EC',{style:'currency',currency:'USD'});
+const dia=r=>new Date(r.fecha).toLocaleDateString('es-EC',{day:'2-digit',month:'short',year:'numeric'});
+const tiempo=r=>Date.parse(r.fecha);
+function pagina(id){
+ for(const s of app.querySelectorAll('section')) s.hidden=s.id!==id;
+ for(const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed',b.value===id);
+ window.scrollTo(0,0);
+}
+for(const b of document.querySelectorAll('nav button')) b.onclick=()=>pagina(b.value);
+for(const b of document.querySelectorAll('#plazos button')) b.onclick=()=>{plazo=+b.value; pintar()};
+$('#ojo').onclick=()=>{oculto=!oculto;pintar()};
+$('#cerrar').onclick=()=>{app.hidden=true;form.reset();location.reload()};
+window.addEventListener('pagehide',()=>{app.hidden=true;form.reset()});
+window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()});
+function curva(filas){
+ const svg=$('svg'), vals=filas.map(r=>r.valor), min=Math.min(...vals), max=Math.max(...vals);
+ const inicio=tiempo(filas[0]), rango=tiempo(filas.at(-1))-inicio;
+ const puntos=filas.map((r,i)=>[8+324*(rango?(tiempo(r)-inicio)/rango:(i+1)/filas.length),
+   max===min?75:135-115*(r.valor-min)/(max-min)]);
+ const linea=puntos.map(p=>p.join(',')).join(' ');
+ svg.innerHTML='<defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="#76f4ce" stop-opacity=".32"/><stop offset="1" stop-color="#76f4ce" stop-opacity="0"/></linearGradient></defs>'+
+ '<path d="M8 20H332 M8 77H332 M8 135H332" stroke="#39455d" stroke-dasharray="4 5"/>'+
+ '<polygon points="8,142 '+linea+' 332,142" fill="url(#f)"/><polyline points="'+linea+'" fill="none" stroke="#76f4ce" stroke-width="3" stroke-linejoin="round"/><circle r="5" fill="#76f4ce" stroke="#112636" stroke-width="2"/>';
+ function mostrar(i){
+  const c=svg.querySelector('circle');
+  c.setAttribute('cx',puntos[i][0]);c.setAttribute('cy',puntos[i][1]);
+  $('#punto').textContent=dia(filas[i])+' · '+dinero(vals[i]);
+ }
+ mostrar(filas.length-1);
+ svg.onpointerdown=svg.onpointermove=e=>{
+  const rect=svg.getBoundingClientRect(), x=340*(e.clientX-rect.left)/rect.width;
+  mostrar(puntos.reduce((a,p,i)=>Math.abs(p[0]-x)<Math.abs(puntos[a][0]-x)?i:a,0));
+ };
+}
+function pintar(){
+ const todos=datos.registros, r=todos[indice], actual=indice===todos.length-1;
+ const filas=todos.slice(0,indice+1).filter(f=>!plazo||tiempo(r)-tiempo(f)<=plazo*86400000);
+ $('#fecha').textContent='Informe local · '+dia(r)+' · '+r.fecha.slice(11);
+ $('#ojo').textContent=oculto?'Mostrar':'Ocultar';
+ $('#alerta').textContent=actual&&datos.faltantes.length?'Informe parcial. Sin datos de '+datos.faltantes.join(', '):'';
+ $('#balance').textContent=dinero(r.valor);
+ const d=r.valor-filas[0].valor;
+ $('#delta').textContent=filas.length<2?'Un registro en este período':(oculto?'••••':(d>0?'+':'')+dinero(d))+' desde '+dia(filas[0]);
+ $('#delta').style.color=d<0?'#ff9cab':'#76f4ce';
+ for(const b of document.querySelectorAll('#plazos button')) b.setAttribute('aria-pressed',+b.value===plazo);
+ curva(filas);
+ const total=r.activos.reduce((s,a)=>s+a[1],0), tramos=[];
+ let inicio=0;
+ $('#leyenda').replaceChildren();
+ r.activos.forEach(([nombre,valor],i)=>{
+  const color=colores[i%colores.length], pct=total>0?valor*100/total:0;
+  tramos.push(color+' '+inicio+'% '+(inicio+pct)+'%');inicio+=pct;
+  const fila=document.createElement('div'), cifra=document.createElement('strong');
+  fila.className='row';fila.style.color=color;fila.textContent=nombre;
+  cifra.textContent=oculto?'••':pct.toFixed(1).replace('.',',')+'%';fila.append(cifra);$('#leyenda').append(fila);
+ });
+ $('#anillo').style.background=oculto||total<=0?'#36445b':'conic-gradient('+tramos.join(',')+')';
+ $('#anillo b').textContent=r.activos.length;
+ $('#texto').textContent=oculto?'Resumen oculto':actual?datos.resumen:'Este registro conserva los valores históricos. El resumen corresponde al informe más reciente.';
+ $('#lista').replaceChildren();
+ todos.forEach((f,i)=>{
+  const b=document.createElement('button');b.textContent=dia(f)+' · '+f.fecha.slice(11)+' · '+dinero(f.valor);
+  b.onclick=()=>{indice=i;pintar();pagina('resumen')};$('#lista').prepend(b);
+ });
+}
+form.onsubmit=async e=>{
+ e.preventDefault();
+ const boton=$('form button'), encoder=new TextEncoder();
+ boton.disabled=true;$('#mensaje').textContent='Abriendo…';
+ try{
+  const bytes=await leerInforme($('#archivo').files[0]);
+  const base=await crypto.subtle.importKey('raw',encoder.encode($('#clave').value),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:bytes.slice(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},key,bytes.slice(28));
+  datos=JSON.parse(new TextDecoder().decode(raw));indice=datos.registros.length-1;
+  pintar();pagina('resumen');form.reset();form.hidden=true;app.hidden=false;
+ }catch(error){
+  $('#mensaje').textContent=error.message==='archivo'?'Elige el informe de Telegram (.enc o .html), de hasta 16 MB.':'No se pudo abrir. Comprueba la contraseña y el archivo.';
+ }
+ finally{$('#clave').value='';boton.disabled=false}
+};
+if(window.crypto?.subtle && window.top===window.self){
+ $('form button').disabled=false;$('#mensaje').textContent='';
+}
+</script></body></html>
