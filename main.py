@@ -46,6 +46,8 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 from io import BytesIO
 import json
 from html import escape
+from registro import cartera_actual
+from dashboard import generar_dashboard
 from privacidad import leer, escribir, proteger, PRIVADO
 
 
@@ -321,17 +323,29 @@ def generar_informe_general(resultados, resumen_total, comparacion):
     return preguntar_gemini(prompt)
 
 
-def enviar_documento(token, chat_id, documento):
+def enviar_documento(token, chat_id, documento, *, panel=False):
+    nombre, tipo = ("informe.enc", "application/octet-stream") if panel else ("informe.pdf", "application/pdf")
+    aviso = ("Guarda informe.enc en Archivos. Abre el visor en Safari y usa la contraseña del PDF."
+             if panel else "Informe PDF protegido · Alternativa para iPhone.")
+    datos = {"chat_id": chat_id, "caption": aviso}
+    if panel:
+        datos["reply_markup"] = json.dumps({"inline_keyboard": [[{
+            "text": "Abrir dashboard",
+            "url": "https://navo1804.github.io/Agente-Criptomonedas/?v=monedas3",
+        }]]})
     try:
         respuesta = requests.post(
             f"https://api.telegram.org/bot{token}/sendDocument",
-            data={"chat_id": chat_id, "caption": "Informe semanal protegido con contraseña."},
-            files={"document": ("informe.pdf", documento, "application/pdf")},
+            data=datos,
+            files={"document": (nombre, documento, tipo)},
             timeout=45,
         )
         respuesta.raise_for_status()
     except requests.RequestException:
-        raise SystemExit("Error de entrega en Telegram.") from None
+        if panel:
+            print("No se pudo entregar el dashboard. Se enviará el PDF.")
+            return
+        raise SystemExit("No se pudo entregar el PDF.") from None
 
 
 COLUMNAS_KLINES = [
@@ -750,6 +764,7 @@ def generar_pdf_reporte(resultados, resumen_total, ruta_pdf):
 
     doc = SimpleDocTemplate(ruta_pdf, pagesize=letter, topMargin=1.5 * cm, bottomMargin=1.5 * cm)
     doc.build(story)
+    return informe_general
 
 
 # ============================================================
@@ -757,7 +772,8 @@ def generar_pdf_reporte(resultados, resumen_total, ruta_pdf):
 # ============================================================
 def main():
     resultados = {}
-    for ticker_symbol, lotes in json.loads(leer("cartera.enc")).items():
+    cartera = cartera_actual()
+    for ticker_symbol, lotes in cartera.items():
         analisis = analizar_par(ticker_symbol, lotes)
         if analisis:
             resultados[ticker_symbol] = analisis
@@ -781,8 +797,18 @@ def main():
     guardar_historial(resultados, resumen_total)
 
     pdf = BytesIO()
-    generar_pdf_reporte(resultados, resumen_total, pdf)
-    enviar_documento(TOKEN, CHAT_ID, proteger(pdf))
+    informe = generar_pdf_reporte(resultados, resumen_total, pdf)
+    respaldo = proteger(pdf)
+    try:
+        dashboard = generar_dashboard(
+            leer_historial(), informe, (PRIVADO / "clave-pdf.txt").read_text().strip(),
+            sorted(cartera.keys() - resultados.keys()), resultados=resultados,
+        )
+    except Exception as error:
+        print(f"Dashboard no disponible ({type(error).__name__}). Se enviará el PDF.")
+    else:
+        enviar_documento(TOKEN, CHAT_ID, dashboard, panel=True)
+    enviar_documento(TOKEN, CHAT_ID, respaldo)
 
 
 if __name__ == "__main__":
